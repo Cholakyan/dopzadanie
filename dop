@@ -1,0 +1,285 @@
+#include <iostream>
+#include <vector>
+#include <string>
+#include <algorithm>
+#include <unordered_map>
+using namespace std;
+
+class Item {
+protected:
+    int id;
+    string title;
+    int year;
+    bool isTaken;
+
+public:
+    Item(int id, const string& title, int year)
+        : id(id), title(title), year(year), isTaken(false) {}
+
+    virtual ~Item() = default; 
+
+    virtual string describe() const = 0;
+    virtual bool matchesAuthor(const string& author) const = 0;
+
+    int getId() const { return id; }
+    const string& getTitle() const { return title; }
+    int getYear() const { return year; }
+    bool getTaken() const { return isTaken; }
+    void setTaken(bool v) { isTaken = v; }
+};
+
+class Book : public Item {
+private:
+    string author;
+    int pages;
+
+public:
+    Book(int id, const string& title, const string& author, int year, int pages)
+        : Item(id, title, year), author(author), pages(pages) {}
+
+    string describe() const override {
+        return "Книга [" + to_string(id) + "] \"" + title + "\" — " +
+               author + ", " + to_string(year) + ", " + to_string(pages) + " стр.";
+    }
+
+    bool matchesAuthor(const string& a) const override {
+        return author == a;
+    }
+
+    const string& getAuthor() const { return author; }
+};
+
+class Magazine : public Item {
+private:
+    int issueNumber;
+    string month;
+
+public:
+    Magazine(int id, const string& title, int year, int issueNumber, const string& month)
+        : Item(id, title, year), issueNumber(issueNumber), month(month) {}
+
+    string describe() const override {
+        return "Журнал [" + to_string(id) + "] \"" + title + "\" — выпуск " +
+               to_string(issueNumber) + ", " + month + " " + to_string(year);
+    }
+
+    bool matchesAuthor(const string&) const override {
+        return false; 
+    }
+};
+
+class Reader {
+protected:
+    int id;
+    string name;
+    vector<Item*> takenItems;
+
+public:
+    Reader(int id, const string& name) : id(id), name(name) {}
+    virtual ~Reader() = default;
+  
+    virtual int getMaxBooks() const { return 2; }
+    virtual string getRole() const { return "Читатель"; }
+
+    bool takeItem(Item* item) {
+        if (item->getTaken()) {
+            cout << "  ! Издание уже выдано\n";
+            return false;
+        }
+        if ((int)takenItems.size() >= getMaxBooks()) {
+            cout << "  ! Лимит (" << getMaxBooks() << ") превышен для " << getRole() << "\n";
+            return false;
+        }
+        item->setTaken(true);
+        takenItems.push_back(item);
+        cout << "  " << name << " (" << getRole() << ") взял(а): "
+             << item->getTitle() << "\n";
+        return true;
+    }
+
+    bool returnItem(Item* item) {
+        auto it = find(takenItems.begin(), takenItems.end(), item);
+        if (it == takenItems.end()) {
+            cout << "  ! " << name << " не брал(а) это издание\n";
+            return false;
+        }
+        takenItems.erase(it);
+        item->setTaken(false);
+        cout << "  " << name << " вернул(а): " << item->getTitle() << "\n";
+        return true;
+    }
+
+    int getId() const { return id; }
+    const string& getName() const { return name; }
+    const vector<Item*>& getTaken() const { return takenItems; }
+};
+
+class Student : public Reader {
+private:
+    string group;
+
+public:
+    Student(int id, const string& name, const string& group)
+        : Reader(id, name), group(group) {}
+
+    int getMaxBooks() const override { return 3; }
+    string getRole() const override { return "Студент гр." + group; }
+};
+
+class Teacher : public Reader {
+private:
+    string department;
+
+public:
+    Teacher(int id, const string& name, const string& department)
+        : Reader(id, name), department(department) {}
+
+    int getMaxBooks() const override { return 5; }
+    string getRole() const override { return "Преподаватель (" + department + ")"; }
+};
+
+class Library {
+private:
+    vector<Item*> items;
+    vector<Reader*> readers;
+    unordered_map<int, Item*> itemById;
+    unordered_map<int, Reader*> readerById;
+
+    vector<Book*> sortedBooksByAuthor;
+    bool authorSorted = false;
+
+    void ensureSortedByAuthor() {
+        if (authorSorted) return;
+        sortedBooksByAuthor.clear();
+        for (Item* it : items) {
+            if (Book* b = dynamic_cast<Book*>(it))
+                sortedBooksByAuthor.push_back(b);
+        }
+        sort(sortedBooksByAuthor.begin(), sortedBooksByAuthor.end(),
+             [](Book* a, Book* b) {
+                 if (a->getAuthor() != b->getAuthor())
+                     return a->getAuthor() < b->getAuthor();
+                 return a->getTitle() < b->getTitle();
+             });
+        authorSorted = true;
+    }
+
+public:
+    ~Library() {
+        for (Item* it : items) delete it;
+        for (Reader* r : readers) delete r;
+    }
+
+    void addItem(Item* item) {
+        if (itemById.count(item->getId())) {
+            cout << "Издание с id=" << item->getId() << " уже есть\n";
+            delete item;
+            return;
+        }
+        items.push_back(item);
+        itemById[item->getId()] = item;
+        authorSorted = false;
+    }
+
+    void addReader(Reader* r) {
+        if (readerById.count(r->getId())) {
+            cout << "Читатель с id=" << r->getId() << " уже есть\n";
+            delete r;
+            return;
+        }
+        readers.push_back(r);
+        readerById[r->getId()] = r;
+    }
+
+    bool takeItem(int readerId, int itemId) {
+        if (!readerById.count(readerId) || !itemById.count(itemId)) {
+            cout << "  ! Не найдено\n";
+            return false;
+        }
+        return readerById[readerId]->takeItem(itemById[itemId]);
+    }
+
+    bool returnItem(int readerId, int itemId) {
+        if (!readerById.count(readerId) || !itemById.count(itemId)) {
+            cout << "  ! Не найдено\n";
+            return false;
+        }
+        return readerById[readerId]->returnItem(itemById[itemId]);
+    }
+
+    vector<Book*> findByAuthor(const string& author) {
+        ensureSortedByAuthor();
+        vector<Book*> result;
+        auto lo = lower_bound(sortedBooksByAuthor.begin(), sortedBooksByAuthor.end(),
+                              author,
+                              [](Book* b, const string& a) {
+                                  return b->getAuthor() < a;
+                              });
+        for (auto it = lo; it != sortedBooksByAuthor.end()
+                          && (*it)->getAuthor() == author; ++it)
+            result.push_back(*it);
+        return result;
+    }
+
+    vector<Item*> findByAuthorPolymorphic(const string& author) {
+        vector<Item*> result;
+        for (Item* it : items)
+            if (it->matchesAuthor(author))
+                result.push_back(it);
+        return result;
+    }
+
+    void printAll() const {
+        for (Item* it : items)
+            cout << it->describe()
+                 << (it->getTaken() ? " (выдано)" : " (свободно)") << "\n";
+    }
+};
+
+int main() {
+    Library lib;
+
+    lib.addItem(new Book(1, "Война и мир", "Толстой", 1869, 1225));
+    lib.addItem(new Book(2, "Анна Каренина", "Толстой", 1877, 864));
+    lib.addItem(new Book(3, "Преступление и наказание", "Достоевский", 1866, 671));
+    lib.addItem(new Book(4, "Идиот", "Достоевский", 1869, 656));
+    lib.addItem(new Magazine(5, "Наука и жизнь", 2024, 7, "июль"));
+    lib.addItem(new Magazine(6, "Вокруг света", 2024, 3, "март"));
+
+    // Читатели
+    lib.addReader(new Reader(10, "Иван"));
+    lib.addReader(new Student(11, "Мария", "ИУ7-31"));
+    lib.addReader(new Teacher(12, "Пётр", "Кафедра ИУ"));
+
+    cout << " Все издания \n";
+    lib.printAll();
+
+    cout << "\n Выдача \n";
+    lib.takeItem(10, 1);
+    lib.takeItem(10, 2);
+    lib.takeItem(10, 3); 
+
+    lib.takeItem(11, 1); 
+    lib.takeItem(11, 3);
+    lib.takeItem(11, 4);
+    lib.takeItem(11, 5); 
+
+    lib.takeItem(12, 6); 
+
+    cout << "\n Поиск по автору 'Толстой' (бинарный) \n";
+    for (Book* b : lib.findByAuthor("Толстой"))
+        cout << b->describe() << "\n";
+
+    cout << "\n Полиморфный поиск 'Толстой' \n";
+    for (Item* it : lib.findByAuthorPolymorphic("Толстой"))
+        cout << it->describe() << "\n";
+
+    cout << "\n Возврат \n";
+    lib.returnItem(10, 1);
+    lib.takeItem(11, 1); 
+
+    cout << "\n Итоговое состояние \n";
+    lib.printAll();
+
+    return 0;
+}
